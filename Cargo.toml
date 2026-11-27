@@ -1,0 +1,36 @@
+[package]
+name = "aliasos-screensaver"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "A native Wayland screensaver for aliasOS"
+license = "MIT"
+publish = false
+
+[lib]
+name = "screensaver"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aliasos-screensaver"
+path = "src/main.rs"
+
+[[bench]]
+name = "bench"
+harness = false
+
+[dependencies]
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop"] }
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+signal-hook = { version = "0.4", default-features = false }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.bench]
+lto = "fat"
+codegen-units = 1
+debug = false
