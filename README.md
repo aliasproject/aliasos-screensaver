@@ -30,6 +30,13 @@ motion is ignored for the first 250 ms after the first frame, because a
 surface appearing under the pointer can produce a stray motion event. SIGTERM,
 SIGINT, SIGHUP and SIGQUIT close it cleanly too.
 
+While an idle lock is on its way, input doesn't close it, so the unlocked
+desktop never shows before the lock covers it. `aliasos-system-lock` writes
+`$XDG_RUNTIME_DIR/aliasos-lock-pending.<pid>` (`/tmp` if that is unset),
+whose first line is the time in epoch milliseconds by which the lock will be
+up, and removes it once the lock is secure. While any such note's time is
+still ahead, the screensaver stays up; the lock then stops it.
+
 It draws `~/.config/aliasos/branding/screensaver.txt` if that exists and is
 not empty, otherwise the mark built into the binary. Colours come from the
 current theme (`~/.local/state/aliasos/current/theme/colors.toml`) and the

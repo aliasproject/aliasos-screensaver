@@ -47,6 +47,7 @@ use crate::pacing::{self, SurfaceState};
 use crate::render::{self, CellMetrics, PixelRect, Placement, Renderer};
 use crate::rng::Rng;
 use crate::scene::{REST_STEPS, Scene};
+use crate::startup;
 use crate::theme::Palette;
 
 const NAMESPACE: &str = "org.aliasos.screensaver";
@@ -509,8 +510,12 @@ impl App {
         v.next = 1 - b;
     }
 
+    /// Closes on input, unless an idle lock is on its way: then the
+    /// screensaver stays up until the lock covers the screen and stops it.
     fn dismiss(&mut self) {
-        self.exit = true;
+        if !self.exit && !startup::lock_pending(&startup::runtime_dir(), startup::now_ms()) {
+            self.exit = true;
+        }
     }
 }
 
