@@ -72,6 +72,11 @@ Each item is the simplest reading that keeps the design brief's intent.
 - Keys and buttons dismiss on press, not release, so releasing the shortcut
   that started the screensaver does not close it.
 - Touch dismisses on down or motion.
+- A pending idle lock holds every kind of input, not only keys: the mouse and
+  touch would show the unlocked desktop just the same. Notes are read on each
+  dismissing event, from tmpfs, so there is no timer and no cost at rest. A
+  note whose first line isn't a plain number is ignored, as the lock's own
+  shell check does.
 - Besides `hyprctl`, the pointer is hidden over our surfaces with
   `wl_pointer.set_cursor(null)`, which works on any compositor.
 

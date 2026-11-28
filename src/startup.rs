@@ -22,13 +22,46 @@ fn is_executable(p: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// Where the single-instance lock lives.
-pub fn lock_path() -> PathBuf {
-    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+/// `$XDG_RUNTIME_DIR`, or `/tmp` when it is unset or empty.
+pub fn runtime_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    dir.join("aliasos-screensaver.lock")
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// Where the single-instance lock lives.
+pub fn lock_path() -> PathBuf {
+    runtime_dir().join("aliasos-screensaver.lock")
+}
+
+/// Whether an idle lock is on its way. `aliasos-system-lock` writes a note,
+/// `aliasos-lock-pending.<pid>` in the runtime directory, whose first line is
+/// the time in epoch milliseconds by which the lock will be up, and removes
+/// it once the lock is secure. While any note's time is still ahead, input
+/// must not close the screensaver, or it would show the unlocked desktop
+/// until the lock lands. A note that can't be read, or doesn't hold a plain
+/// number, is ignored.
+pub fn lock_pending(dir: &Path, now_ms: u128) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        e.file_name().to_str().is_some_and(|n| n.starts_with("aliasos-lock-pending."))
+            && std::fs::read_to_string(e.path()).is_ok_and(|text| {
+                let line = text.lines().next().unwrap_or("").trim();
+                !line.is_empty()
+                    && line.bytes().all(|b| b.is_ascii_digit())
+                    && line.parse::<u128>().is_ok_and(|deadline| now_ms < deadline)
+            })
+    })
+}
+
+/// Now, in epoch milliseconds.
+pub fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 /// Takes the exclusive lock. `Ok(None)` means another screensaver holds it.
@@ -150,6 +183,37 @@ impl Drop for CursorGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pending_lock_holds_input_until_its_deadline() {
+        let dir = std::env::temp_dir().join(format!("ss-pending-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!lock_pending(&dir, 1_000), "no note, nothing pending");
+
+        std::fs::write(dir.join("aliasos-lock-pending.42"), "2000\n").unwrap();
+        assert!(lock_pending(&dir, 1_000), "a deadline ahead holds");
+        assert!(!lock_pending(&dir, 2_000), "a deadline reached doesn't");
+
+        // Any note with a deadline ahead holds, whatever the others say.
+        std::fs::write(dir.join("aliasos-lock-pending.43"), "500\n").unwrap();
+        assert!(lock_pending(&dir, 1_000));
+
+        // Notes that aren't plain numbers, and other files, are ignored.
+        std::fs::remove_file(dir.join("aliasos-lock-pending.42")).unwrap();
+        std::fs::write(dir.join("aliasos-lock-pending.44"), "-9000\n").unwrap();
+        std::fs::write(dir.join("aliasos-lock-pending.45"), "").unwrap();
+        std::fs::write(dir.join("aliasos-lock-pending.46"), "soon\n").unwrap();
+        std::fs::write(dir.join("other-lock-pending.47"), "9000\n").unwrap();
+        assert!(!lock_pending(&dir, 1_000));
+
+        // Padding around the number is fine, as in the shell's `read`.
+        std::fs::write(dir.join("aliasos-lock-pending.48"), "  3000  \nextra\n").unwrap();
+        assert!(lock_pending(&dir, 1_000));
+
+        assert!(!lock_pending(&dir.join("missing"), 1_000), "no directory, nothing pending");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn lock_is_exclusive() {
